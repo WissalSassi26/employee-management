@@ -9,36 +9,37 @@ services:
   # Service Backend (Spring Boot)
   # ------------------------
   emp_backend:
-    image:     # Image Docker du backend (doit être buildée avant: docker build -t emp_backend:latest emp_backend/.)
-    container_name:   # Nom du conteneur pour le backend
+    image:   emp_backend:latest  # Image Docker du backend (doit être buildée avant: docker build -t emp_backend:latest emp_backend/.)
+    container_name:   backend_cont # Nom du conteneur pour le backend
     ports:
       - "8090:8050"                   # Expose le port 8050 interne (Spring Boot) sur le port 8090 de la machine hôte
                                       # => L’API sera accessible via http://localhost:8090
     restart: always                   # Relance auto en cas de crash
     depends_on:
-      -                          # Démarre après la base MySQL
+      -       db                   # Démarre après la base MySQL
     environment:
       # Chaîne de connexion MySQL (hôte = nom du service "db" sur le réseau Docker)
       SPRING_DATASOURCE_URL: jdbc:mysql://db:3306/emp_db?createDatabaseIfNotExist=true
-      SPRING_DATASOURCE_USERNAME: 
-      SPRING_DATASOURCE_PASSWORD: 
-    networks:
-      -                        # Place le backend sur le réseau applicatif
+      SPRING_DATASOURCE_USERNAME: empuser
+      SPRING_DATASOURCE_PASSWORD: emppass123
+    networks :
+      -    emp_net
+      -    emp_db                    # Place le backend sur le réseau applicatif
 
   # ------------------------
   # Service Frontend (Angular packagé dans Nginx)
   # ------------------------
   emp_frontend:
-    image:                         # Image Docker du frontend (doit être buildée avant: docker build -t emp_frontend:latest emp_frontend/.)
-    container_name:                # Nom du conteneur pour le frontend
+    image:   emp_frontend:latest                      # Image Docker du frontend (doit être buildée avant: docker build -t emp_frontend:latest emp_frontend/.)
+    container_name:         frontend_cont       # Nom du conteneur pour le frontend
     ports:
-      - ":80"                      # Expose Nginx (port 80 interne) sur 8070 de la machine hôte
+      - "8070:80"                      # Expose Nginx (port 80 interne) sur 8070 de la machine hôte
                                       # => L’app sera accessible via http://localhost:8070
     restart: always
     depends_on:
-      -                # Démarre après le backend (utile si l’app appelle l’API au démarrage)
+      -       emp_backend         # Démarre après le backend (utile si l’app appelle l’API au démarrage)
     networks:
-      - 
+      - emp_net
 
   # ------------------------
   # Service Base de Données (MySQL)
@@ -51,30 +52,30 @@ services:
     restart: always
     environment:
       MYSQL_DATABASE: emp_db          # Base créée au démarrage si absente
-      MYSQL_USER:                # Utilisateur applicatif
-      MYSQL_PASSWORD:            # Mot de passe utilisateur applicatif
-      MYSQL_ROOT_PASSWORD:       # Mot de passe root MySQL
+      MYSQL_USER:   empuser             # Utilisateur applicatif
+      MYSQL_PASSWORD: emppass123           # Mot de passe utilisateur applicatif
+      MYSQL_ROOT_PASSWORD:    rootpass123   # Mot de passe root MySQL
     networks:
-      - 
+      - emp_db
 
   # ------------------------
   # Service phpMyAdmin (UI Web pour MySQL)
   # ------------------------
   phpmyadmin:
     image: phpmyadmin                 # Image officielle phpMyAdmin
-    container_name: 
+    container_name: phpmyadmin_cont
     restart: always
     depends_on:
-      - 
+      - db
     ports:
-      - ":80"                     # UI phpMyAdmin: http://localhost:8071
+      - "8071:80"                     # UI phpMyAdmin: http://localhost:8071
     environment:
       - PMA_ARBITRARY=1               # Autorise la saisie manuelle de l'hôte MySQL (pratique, mais moins restrictif)
       # Recommandé pour forcer un serveur précis :
       # - PMA_HOST=db                  # Se connecter directement au service MySQL "db"
       # - PMA_PORT=3306
     networks:
-      - 
+      - emp_db
 
 # ------------------------
 # Volumes (persistance des données)
@@ -86,4 +87,5 @@ volumes:
 # Réseaux (isolation et DNS interne)
 # ------------------------
 networks:
-  :                            # Réseau bridge dédié ; les services se résolvent par leur nom (emp_backend, db, etc.)
+  emp_net :   
+  emp_db :                         # Réseau bridge dédié ; les services se résolvent par leur nom (emp_backend, db, etc.)
