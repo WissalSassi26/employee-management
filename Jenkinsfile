@@ -1,179 +1,101 @@
 pipeline {
-    /* On dit à Jenkins d'exécuter le pipeline sur n'importe quel agent.
-       ⚠ Cet agent doit avoir Docker installé et le droit d'exécuter "docker build / docker push". */
-    agent any
+  
+    triggers { 
+    githubPush() 
+          } 
 
-    /* Variables globales */
     environment {
-        // Nom local de l'image 
-        BACKEND_IMAGE = ""
-        FRONTEND_IMAGE = ""
-        DOCKERHUB_CREDENTIALS = ""
-        
-        // Repo folders
-        
-        BACKEND = ""
-        FRONTEND = ""
-
-        // URL du repo GitHub
-        GIT_REPO = ""
+        BACKEND_IMAGE  = 'emp_backend'
+        FRONTEND_IMAGE = 'emp_frontend'
+        BACKEND        = 'emp_backend'
+        FRONTEND       = 'emp_frontend'
+        GIT_REPO       = 'https://github.com/WissalSassi26/employee-management.git'
+        JAVA_HOME      = 'C:\\Program Files\\Java\\jdk-17.0.16+8'
     }
 
     stages {
 
         stage('Checkout') {
             steps {
-                echo "==> Récupération du code source depuis GitHub"
-
-                /* Clone le repo avec tes identifiants Jenkins ''
-                   - branch: mets 'main' ou 'master' selon ta branche */
-                git branch: 'main',
-                    credentialsId: '',
-                    url: "${GIT_REPO}"
+                git branch: 'main', url: "${GIT_REPO}", credentialsId: 'github-cred'
             }
         }
 
-        stage('Tests unitaires - Spring Boot') {
+        stage('Tests unitaires') {
             steps {
-                dir('emp_backend') {
-                    sh 'chmod +x mvnw'
-                    sh './mvnw -B -Dtest=EmployeeControllerUnitTest test'
+                dir("${BACKEND}") {
+                    bat 'mvnw.cmd -B -Dtest=EmployeeControllerUnitTest test'
+                }
+            }
+            post {
+                always { junit 'emp_backend/target/surefire-reports/*.xml' }
+            }
+        }
+
+        stage('Tests d\'intégration') {
+            steps {
+                dir("${BACKEND}") {
+                    bat 'mvnw.cmd -B -Dtest=EmployeeControllerIntegrationTest test'
+                }
+            }
+            post {
+                always { junit 'emp_backend/target/surefire-reports/*.xml' }
+            }
+        }
+
+        stage('Package') {
+            steps {
+                dir("${BACKEND}") {
+                    bat 'mvnw.cmd -B -DskipTests package'
                 }
             }
         }
 
-        stage('Tests d’intégration - Spring Boot + H2') {
-            steps {
-                dir('emp_backend') {
-                    sh './mvnw -B -Dtest=EmployeeControllerIntegrationTest test'
+        stage('Build Docker Images') {
+            parallel {
+                stage('Backend') {
+                    steps {
+                        dir("${BACKEND}") {
+                            bat 'docker build -t %BACKEND_IMAGE%:latest .'
+                        }
+                    }
                 }
-            }
-        }
-
-        stage('Package Backend') {
-            steps {
-                dir('emp_backend') {
-                    sh './mvnw -B -DskipTests package'
-                }
-            }
-        }
-
- 
-        stage('Build Docker Image emp -- backend') {
-            steps {
-                echo "==> Build de l'image Docker locale"
-
-                    /* On construit l'image Docker en tag 'latest'
-                    Le Dockerfile doit être à la racine du repo */
-                //sh """
-                //    docker build -t ${BACKEND_IMAGE}:latest ${BACKEND}
-                //"""
-                sh 'docker build -t ${BACKEND_IMAGE}:latest ${BACKEND}'            
-            }
-        }
-                
-        stage('Build Docker Image emp -- frontend') {
-            steps {
-                echo "==> Build de l'image Docker locale"
-
-                 /* On construit l'image Docker en tag 'latest'
-                    Le Dockerfile doit être à la racine du repo */
-                /*sh """
-                    docker build -t ${FRONTEND_IMAGE}:latest ${FRONTEND}
-                """*/
-                sh 'docker build -t ${FRONTEND_IMAGE}:latest ${FRONTEND}'
-            }
-        }
-            
-        
-        stage('Push Docker Image emp -- backend') {
-            steps {
-                echo "==> Push de l'image sur Docker Hub (tag: latest)"
-
-                /* On utilise les identifiants Jenkins ''
-                   ATTENTION :
-                   - usernameVariable = ton username Docker Hub
-                   - passwordVariable = le mot de passe / token Docker Hub
-                */
-                script {
-                    withCredentials([usernamePassword(
-                        credentialsId: '',
-                        usernameVariable: 'DOCKERHUB_USER',
-                        passwordVariable: 'DOCKERHUB_PASS'
-                    )]) {
-
-                        // login Docker Hub
-                        sh """
-                            echo "${DOCKERHUB_PASS}" | docker login -u "${DOCKERHUB_USER}" --password-stdin
-                        """
-
-                        // retag l'image locale avec ton namespace Docker Hub
-                        sh """
-                            docker tag ${BACKEND_IMAGE}:latest ${DOCKERHUB_USER}/${BACKEND_IMAGE}:latest
-                            docker push ${DOCKERHUB_USER}/${BACKEND_IMAGE}:latest
-                        """
-
-                        // logout 
-                        sh "docker logout"
+                stage('Frontend') {
+                    steps {
+                        dir("${FRONTEND}") {
+                            bat 'docker build -t %FRONTEND_IMAGE%:latest .'
+                        }
                     }
                 }
             }
         }
 
-        
-        stage('Push Docker Image emp -- frontend') {
+        stage('Push Backend') {
             steps {
-                echo "==> Push de l'image sur Docker Hub (tag: latest)"
-
-                /* On utilise les identifiants Jenkins ''
-                   ATTENTION :
-                   - usernameVariable = ton username Docker Hub
-                   - passwordVariable = le mot de passe / token Docker Hub
-                */
-                script {
-                    withCredentials([usernamePassword(
-                        credentialsId: '',
-                        usernameVariable: 'DOCKERHUB_USER',
-                        passwordVariable: 'DOCKERHUB_PASS'
-                    )]) {
-
-                        // login Docker Hub
-                        sh """
-                            echo "${DOCKERHUB_PASS}" | docker login -u "${DOCKERHUB_USER}" --password-stdin
-                        """
-
-                        // retag l'image locale avec ton namespace Docker Hub
-                        sh """
-                            docker tag ${FRONTEND_IMAGE}:latest ${DOCKERHUB_USER}/${FRONTEND_IMAGE}:latest
-                            docker push ${DOCKERHUB_USER}/${FRONTEND_IMAGE}:latest
-                        """
-
-                        // logout 
-                        sh "docker logout"
-                    }
+                withCredentials([usernamePassword(credentialsId: 'dockerhub-cred',
+                        usernameVariable: 'DH_USER', passwordVariable: 'DH_TOKEN')]) {
+                    bat 'echo %DH_TOKEN%| docker login -u %DH_USER% --password-stdin'
+                    bat 'docker tag %BACKEND_IMAGE%:latest %DH_USER%/%BACKEND_IMAGE%:latest'
+                    bat 'docker push %DH_USER%/%BACKEND_IMAGE%:latest'
                 }
             }
         }
 
-        stage('Déploiement avec Docker Compose') {
+        stage('Push Frontend') {
             steps {
-                sh 'docker compose up -d'
+                withCredentials([usernamePassword(credentialsId: 'dockerhub-cred',
+                        usernameVariable: 'DH_USER', passwordVariable: 'DH_TOKEN')]) {
+                    bat 'echo %DH_TOKEN%| docker login -u %DH_USER% --password-stdin'
+                    bat 'docker tag %FRONTEND_IMAGE%:latest %DH_USER%/%FRONTEND_IMAGE%:latest'
+                    bat 'docker push %DH_USER%/%FRONTEND_IMAGE%:latest'
+                }
             }
         }
 
-    }
-
-    post {
-        always {
-            junit testResults: 'emp_backend/target/surefire-reports/*.xml',
-                  allowEmptyResults: true
-        }
-        success {
-            echo 'Pipeline terminé : tests validés, images construites et publiées.'
-        }
-        failure {
-            echo 'Pipeline en échec : consulter le stage et les rapports de tests.'
-        
+        stage('Déploiement') {
+            steps {
+                bat 'docker compose up -d'
+            }
         }
     }
 }
